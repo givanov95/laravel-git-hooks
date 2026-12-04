@@ -101,6 +101,7 @@ final class PreCommitHookTestsTest extends TestCase
 
         $this->assertSame(0, $code, $output);
         $this->assertSame(['paratest --processes=' . $this->defaultProcesses()], $this->testRuns());
+        $this->assertSame(['19'], $this->niceValues());
     }
 
     public function test_a_setting_that_is_not_true_warns_and_runs_one_by_one(): void
@@ -140,7 +141,7 @@ final class PreCommitHookTestsTest extends TestCase
     {
         unlink($this->project . '/artisan');
         $this->installParatest();
-        $this->write('vendor/bin/phpunit', "#!/usr/bin/env bash\necho phpunit >> \"\$(dirname \"\$0\")/../../tests.log\"\n");
+        $this->write('vendor/bin/phpunit', "#!/usr/bin/env bash\necho phpunit >> \"\$(dirname \"\$0\")/../../tests.log\"\n{ ps -o ni= -p \$\$ 2>/dev/null || awk '{print \$19}' /proc/\$\$/stat; } | tr -d ' ' >> \"\$(dirname \"\$0\")/../../nice.log\"\n");
         chmod($this->project . '/vendor/bin/phpunit', 0o755);
 
         [$code, $output] = $this->tests();
@@ -148,6 +149,7 @@ final class PreCommitHookTestsTest extends TestCase
         $this->assertSame(0, $code, $output);
         $this->assertStringContainsString('Running tests (phpunit)...', $output);
         $this->assertSame(['phpunit'], $this->testRuns());
+        $this->assertSame(['19'], $this->niceValues());
     }
 
     public function test_the_processes_setting_sets_the_number_of_processes(): void
@@ -271,17 +273,17 @@ final class PreCommitHookTestsTest extends TestCase
     }
 
     /**
-     * What the hook picks without a setting: half the CPUs, at least 2.
+     * What the hook picks without a setting: half the CPUs, at least 1.
      */
     private function defaultProcesses(): int
     {
         $cpus = (int) trim((string) shell_exec('nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null'));
 
-        return max(2, intdiv($cpus, 2));
+        return max(1, intdiv($cpus, 2));
     }
 
     /**
-     * The nice value of each `artisan` run.
+     * The nice value of each test run (artisan, paratest or phpunit stub).
      *
      * @return array<int, string>
      */
@@ -294,7 +296,7 @@ final class PreCommitHookTestsTest extends TestCase
 
     private function installParatest(): void
     {
-        $this->write('vendor/bin/paratest', "#!/usr/bin/env bash\necho \"paratest\$([ \$# -gt 0 ] && echo \" \$*\")\" >> \"\$(dirname \"\$0\")/../../tests.log\"\n");
+        $this->write('vendor/bin/paratest', "#!/usr/bin/env bash\necho \"paratest\$([ \$# -gt 0 ] && echo \" \$*\")\" >> \"\$(dirname \"\$0\")/../../tests.log\"\n{ ps -o ni= -p \$\$ 2>/dev/null || awk '{print \$19}' /proc/\$\$/stat; } | tr -d ' ' >> \"\$(dirname \"\$0\")/../../nice.log\"\n");
         chmod($this->project . '/vendor/bin/paratest', 0o755);
     }
 

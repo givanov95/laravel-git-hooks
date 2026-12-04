@@ -97,7 +97,7 @@ the hook warns and runs the tests one by one, and so it does when the value is n
 installed does not switch a project over, so a suite that is not safe in parallel never changes by
 itself. `SKIP_PARALLEL=1` runs one commit's tests one by one.
 
-N is half the CPUs (as the system counts them, threads included), at least 2: all of them would keep
+N is half the CPUs (as the system counts them, threads included), at least 1: all of them would keep
 the machine at 100% for the whole run, and on CPUs with two threads per core the second half adds
 little speed. A project that wants another number for everyone sets it next to `parallel`:
 
