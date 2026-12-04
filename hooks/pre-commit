@@ -8,7 +8,11 @@
 #   2. debug-statement guard (console.log() / dd() / dump() calls; paths in .debug-guard-ignore are skipped)
 #   3. Vite build — only when frontend files are staged
 #   4. test suite (php artisan test, or vendor/bin/phpunit); in parallel (paratest) when composer.json
-#      has "extra": {"laravel-git-hooks": {"parallel": true}}
+#      has "extra": {"laravel-git-hooks": {"parallel": true}}, with half the CPUs unless
+#      "processes": N (or HOOK_PROCESSES=N) says otherwise
+#
+# The build and the tests run at the lowest CPU priority (nice, and ionice where it exists), so a
+# video call or anything else interactive keeps the machine while they run.
 #
 # Skip individual steps:  SKIP_CSFIXER=1 / SKIP_DEBUG_GUARD=1 / SKIP_BUILD=1 / SKIP_TESTS=1 git commit ...
 # Tests one by one:       SKIP_PARALLEL=1 git commit ...
@@ -34,6 +38,16 @@ if [ "${SKIP_HOOK:-0}" = "1" ]; then
 fi
 
 staged() { git diff --cached --name-only --diff-filter=ACMR; }
+
+# Prefix for the heavy steps (build, tests): lowest CPU priority, and the lowest best-effort I/O
+# priority where ionice exists (Linux). Not the idle I/O class: a busy disk could stall the tests.
+low_priority=()
+if command -v nice >/dev/null 2>&1; then
+    low_priority=(nice -n 19)
+fi
+if command -v ionice >/dev/null 2>&1 && ionice -c2 -n7 true >/dev/null 2>&1; then
+    low_priority+=(ionice -c2 -n7)
+fi
 
 # ── 1. php-cs-fixer ────────────────────────────────────────────────────────
 cs_config=""
@@ -117,7 +131,7 @@ fi
 if [ "${SKIP_BUILD:-0}" != "1" ] && [ -f package.json ] && command -v npm >/dev/null 2>&1; then
     if grep -q '"build"' package.json && staged | grep -qE '\.(vue|js|ts|jsx|tsx|css|scss|html)$'; then
         echo "Frontend changes detected — running build..."
-        if ! npm run build; then
+        if ! ${low_priority[@]+"${low_priority[@]}"} npm run build; then
             echo "${RED}Error: build failed. Commit aborted.${RESET}"
             exit 1
         fi
@@ -138,6 +152,44 @@ parallel_setting() {
         exit($hooks["parallel"] === true ? 0 : ($hooks["parallel"] === false ? 1 : 2));'
 }
 
+# Parallel processes: HOOK_PROCESSES, else "processes" in composer.json, else half the CPUs (at least
+# 2). Half, because all of them keep the CPU at 100% for the whole run; on CPUs with two threads per
+# core the second half adds little speed. processes_setting prints the composer.json value.
+# Exit status: 0 = a positive integer, 1 = not set, 2 = set to something else.
+processes_setting() {
+    [ -f composer.json ] && command -v php >/dev/null 2>&1 || return 1
+    php -r '$c = json_decode((string) file_get_contents("composer.json"), true);
+        $hooks = is_array($c) ? ($c["extra"]["laravel-git-hooks"] ?? null) : null;
+        if (! is_array($hooks) || ! array_key_exists("processes", $hooks)) { exit(1); }
+        if (is_int($hooks["processes"]) && $hooks["processes"] > 0) { echo $hooks["processes"]; exit(0); }
+        exit(2);'
+}
+
+default_processes() {
+    local cpus
+    cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null)
+    case "$cpus" in ''|*[!0-9]*) cpus=2 ;; esac
+    cpus=$((cpus / 2))
+    [ "$cpus" -lt 2 ] && cpus=2
+    echo "$cpus"
+}
+
+parallel_processes() {
+    local value
+    if [ -n "${HOOK_PROCESSES:-}" ]; then
+        case "$HOOK_PROCESSES" in
+            *[!0-9]*|0*) echo "${YELLOW}Warning: HOOK_PROCESSES must be a positive whole number; ignoring it.${RESET}" >&2 ;;
+            *) echo "$HOOK_PROCESSES"; return ;;
+        esac
+    fi
+    value=$(processes_setting)
+    case $? in
+        0) echo "$value"; return ;;
+        2) echo "${YELLOW}Warning: extra.laravel-git-hooks.processes in composer.json must be a positive whole number; using half the CPUs.${RESET}" >&2 ;;
+    esac
+    default_processes
+}
+
 if [ "${SKIP_TESTS:-0}" != "1" ]; then
     test_cmd=()
     test_label=""
@@ -152,10 +204,14 @@ if [ "${SKIP_TESTS:-0}" != "1" ]; then
     if [ "$run_parallel" = "1" ]; then
         if [ ! -x vendor/bin/paratest ]; then
             echo "${YELLOW}Warning: parallel tests are switched on, but brianium/paratest is not installed; running them one by one.${RESET}"
-        elif [ -f artisan ]; then
-            test_cmd=(php artisan test --parallel); test_label="php artisan test --parallel"
         else
-            test_cmd=(vendor/bin/paratest); test_label="paratest"
+            processes=$(parallel_processes)
+            if [ -f artisan ]; then
+                test_cmd=(php artisan test --parallel "--processes=$processes")
+                test_label="php artisan test --parallel --processes=$processes"
+            else
+                test_cmd=(vendor/bin/paratest "--processes=$processes"); test_label="paratest --processes=$processes"
+            fi
         fi
     fi
     if [ "${#test_cmd[@]}" -eq 0 ]; then
@@ -168,7 +224,7 @@ if [ "${SKIP_TESTS:-0}" != "1" ]; then
 
     if [ "${#test_cmd[@]}" -gt 0 ]; then
         echo "Running tests (${test_label})..."
-        if ! "${test_cmd[@]}"; then
+        if ! ${low_priority[@]+"${low_priority[@]}"} "${test_cmd[@]}"; then
             echo "${RED}Error: tests failed. Commit aborted.${RESET}"
             exit 1
         fi
