@@ -20,7 +20,7 @@ final class PreCommitHookBuildTest extends TestCase
         $this->createProject();
 
         $this->write('package.json', "{\"scripts\": {\"build\": \"vite build\"}}\n");
-        $this->write('bin/npm', "#!/usr/bin/env bash\necho \"\$*\" >> \"\$(dirname \"\$0\")/../npm.log\"\nps -o ni= -p \$\$ | tr -d ' ' >> \"\$(dirname \"\$0\")/../nice.log\"\n");
+        $this->write('bin/npm', "#!/usr/bin/env bash\necho \"\$*\" >> \"\$(dirname \"\$0\")/../npm.log\"\n{ ps -o ni= -p \$\$ 2>/dev/null || awk '{print \$19}' /proc/\$\$/stat; } | tr -d ' ' >> \"\$(dirname \"\$0\")/../nice.log\"\n");
         chmod($this->project . '/bin/npm', 0o755);
         $this->write('.gitignore', "vendor/\nfixer.log\nnpm.log\nnice.log\n");
         $this->write('resources/js/Moved.vue', "<template>\n<p>one</p>\n<p>two</p>\n<p>three</p>\n<p>four</p>\n</template>\n");

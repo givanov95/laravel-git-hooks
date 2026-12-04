@@ -20,7 +20,7 @@ final class PreCommitHookTestsTest extends TestCase
     {
         $this->createProject();
 
-        $this->write('artisan', "<?php\nfile_put_contents(__DIR__ . '/tests.log', 'artisan ' . implode(' ', array_slice(\$argv, 1)) . \"\\n\", FILE_APPEND);\nfile_put_contents(__DIR__ . '/nice.log', trim((string) shell_exec('ps -o ni= -p ' . getmypid())) . \"\\n\", FILE_APPEND);\nexit((int) getenv('TESTS_EXIT'));\n");
+        $this->write('artisan', "<?php\nfile_put_contents(__DIR__ . '/tests.log', 'artisan ' . implode(' ', array_slice(\$argv, 1)) . \"\\n\", FILE_APPEND);\nfile_put_contents(__DIR__ . '/nice.log', trim((string) shell_exec('ps -o ni= -p ' . getmypid() . ' 2>/dev/null || awk \\'{print \$19}\\' /proc/' . getmypid() . '/stat')) . \"\\n\", FILE_APPEND);\nexit((int) getenv('TESTS_EXIT'));\n");
         $this->write('.gitignore', "vendor/\nfixer.log\nfixer.env\ntests.log\nnice.log\n");
         $this->write('README.md', "# project\n");
         $this->git('add', '.');
@@ -197,6 +197,30 @@ final class PreCommitHookTestsTest extends TestCase
         $this->assertSame(['artisan test --parallel --processes=' . $this->defaultProcesses()], $this->testRuns());
     }
 
+    public function test_hook_processes_with_a_leading_zero_is_accepted(): void
+    {
+        $this->installParatest();
+        $this->optIn();
+
+        [$code, $output] = $this->tests(['HOOK_PROCESSES' => '08']);
+
+        $this->assertSame(0, $code, $output);
+        $this->assertStringNotContainsString('Warning', $output);
+        $this->assertSame(['artisan test --parallel --processes=8'], $this->testRuns());
+    }
+
+    public function test_hook_processes_of_zero_warns_and_is_ignored(): void
+    {
+        $this->installParatest();
+        $this->optIn(', "processes": 3');
+
+        [$code, $output] = $this->tests(['HOOK_PROCESSES' => '00']);
+
+        $this->assertSame(0, $code, $output);
+        $this->assertStringContainsString('HOOK_PROCESSES must be a positive whole number', $output);
+        $this->assertSame(['artisan test --parallel --processes=3'], $this->testRuns());
+    }
+
     public function test_an_invalid_hook_processes_warns_and_falls_back_to_the_setting(): void
     {
         $this->installParatest();
@@ -251,7 +275,7 @@ final class PreCommitHookTestsTest extends TestCase
      */
     private function defaultProcesses(): int
     {
-        $cpus = (int) trim((string) shell_exec('getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null'));
+        $cpus = (int) trim((string) shell_exec('nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null'));
 
         return max(2, intdiv($cpus, 2));
     }

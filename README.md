@@ -30,9 +30,10 @@ projects with different setups:
    switches it on (see [Parallel tests](#parallel-tests)).
 
 The build and the tests run at the lowest CPU priority (`nice -n 19`, plus `ionice -c2 -n7` where
-`ionice` exists, i.e. on Linux). On an idle machine they are as fast as before; during a video call,
-a screen recording or anything else interactive, that work gets the CPU first and the commit waits
-a little longer instead.
+`ionice` exists, i.e. on Linux). The lower priority costs nothing on an idle machine; during a video
+call, a screen recording or anything else interactive, that work gets the CPU first and the commit
+waits a little longer instead. Parallel tests also use half the CPUs by default, which does make a
+full run somewhat slower (see [Parallel tests](#parallel-tests) to change the number).
 
 ## Installation
 
@@ -98,7 +99,7 @@ itself. `SKIP_PARALLEL=1` runs one commit's tests one by one.
 
 N is half the CPUs (as the system counts them, threads included), at least 2: all of them would keep
 the machine at 100% for the whole run, and on CPUs with two threads per core the second half adds
-little speed. A project or a machine that wants another number sets it next to `parallel`:
+little speed. A project that wants another number for everyone sets it next to `parallel`:
 
 ```json
 {
@@ -111,8 +112,9 @@ little speed. A project or a machine that wants another number sets it next to `
 }
 ```
 
-`HOOK_PROCESSES=N` overrides it for one commit. A value that is not a positive whole number is
-ignored with a warning. `processes` only matters when the tests run in parallel.
+`HOOK_PROCESSES=N` overrides it: for one commit (`HOOK_PROCESSES=8 git commit ...`), or on one
+machine when exported in the shell profile (`export HOOK_PROCESSES=2`). A value that is not a
+positive whole number is ignored with a warning. `processes` only matters when the tests run in parallel.
 
 ## Debug-statement guard
 

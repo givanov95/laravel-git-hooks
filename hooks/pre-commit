@@ -167,7 +167,8 @@ processes_setting() {
 
 default_processes() {
     local cpus
-    cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null)
+    # nproc first: unlike getconf it respects the CPUs a container or taskset allows.
+    cpus=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null)
     case "$cpus" in ''|*[!0-9]*) cpus=2 ;; esac
     cpus=$((cpus / 2))
     [ "$cpus" -lt 2 ] && cpus=2
@@ -177,10 +178,15 @@ default_processes() {
 parallel_processes() {
     local value
     if [ -n "${HOOK_PROCESSES:-}" ]; then
+        value=0
         case "$HOOK_PROCESSES" in
-            *[!0-9]*|0*) echo "${YELLOW}Warning: HOOK_PROCESSES must be a positive whole number; ignoring it.${RESET}" >&2 ;;
-            *) echo "$HOOK_PROCESSES"; return ;;
+            *[!0-9]*) ;;
+            *) value=$((10#$HOOK_PROCESSES)) ;; # base 10, so 08 is 8 and not an octal error
         esac
+        if [ "$value" -gt 0 ]; then
+            echo "$value"; return
+        fi
+        echo "${YELLOW}Warning: HOOK_PROCESSES must be a positive whole number; ignoring it.${RESET}" >&2
     fi
     value=$(processes_setting)
     case $? in
