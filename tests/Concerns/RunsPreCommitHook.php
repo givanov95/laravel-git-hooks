@@ -102,11 +102,11 @@ trait RunsPreCommitHook
      */
     protected function runProcess(array $command, array $env = []): array
     {
-        // A developer's own SKIP_* switches and any GIT_* variables (set when the tests run from a
-        // git hook) must not leak into the scratch repository.
+        // A developer's own SKIP_* switches and HOOK_PROCESSES, and any GIT_* variables (set when the
+        // tests run from a git hook) must not leak into the scratch repository.
         $inherited = array_filter(
             getenv(),
-            static fn (string $name): bool => ! str_starts_with($name, 'GIT_') && ! str_starts_with($name, 'SKIP_'),
+            static fn (string $name): bool => ! str_starts_with($name, 'GIT_') && ! str_starts_with($name, 'SKIP_') && $name !== 'HOOK_PROCESSES',
             ARRAY_FILTER_USE_KEY,
         );
 

@@ -29,6 +29,12 @@ projects with different setups:
 4. **Tests** — runs `php artisan test` (or `vendor/bin/phpunit`), or in parallel when the project
    switches it on (see [Parallel tests](#parallel-tests)).
 
+The build and the tests run at the lowest CPU priority (`nice -n 19`, plus `ionice -c2 -n7` where
+`ionice` exists, i.e. on Linux). The lower priority costs nothing on an idle machine; during a video
+call, a screen recording or anything else interactive, that work gets the CPU first and the commit
+waits a little longer instead. Parallel tests also use half the CPUs by default, which does make a
+full run somewhat slower (see [Parallel tests](#parallel-tests) to change the number).
+
 ## Installation
 
 ```bash
@@ -68,6 +74,7 @@ vendor/bin/laravel-git-hooks
 | Skip php-cs-fixer | `SKIP_CSFIXER=1 git commit ...` |
 | Skip the debug-statement guard | `SKIP_DEBUG_GUARD=1 git commit ...` |
 | Run the tests one by one | `SKIP_PARALLEL=1 git commit ...` |
+| Use N parallel processes for one commit | `HOOK_PROCESSES=N git commit ...` |
 
 ## Parallel tests
 
@@ -83,12 +90,31 @@ A project whose suite is safe in parallel switches the parallel run on in its `c
 }
 ```
 
-The hook then runs `php artisan test --parallel` (or `vendor/bin/paratest` without `artisan`), one
-process per CPU. It needs `brianium/paratest` (`composer require --dev brianium/paratest`); without it
+The hook then runs `php artisan test --parallel --processes=N` (or `vendor/bin/paratest --processes=N`
+without `artisan`). It needs `brianium/paratest` (`composer require --dev brianium/paratest`); without it
 the hook warns and runs the tests one by one, and so it does when the value is not a JSON boolean
 (`false` turns the parallel run off quietly). The setting is opt-in on purpose: having paratest
 installed does not switch a project over, so a suite that is not safe in parallel never changes by
 itself. `SKIP_PARALLEL=1` runs one commit's tests one by one.
+
+N is half the CPUs (as the system counts them, threads included), at least 1: all of them would keep
+the machine at 100% for the whole run, and on CPUs with two threads per core the second half adds
+little speed. A project that wants another number for everyone sets it next to `parallel`:
+
+```json
+{
+    "extra": {
+        "laravel-git-hooks": {
+            "parallel": true,
+            "processes": 6
+        }
+    }
+}
+```
+
+`HOOK_PROCESSES=N` overrides it: for one commit (`HOOK_PROCESSES=8 git commit ...`), or on one
+machine when exported in the shell profile (`export HOOK_PROCESSES=2`). A value that is not a
+positive whole number is ignored with a warning. `processes` only matters when the tests run in parallel.
 
 ## Debug-statement guard
 

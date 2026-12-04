@@ -9,7 +9,7 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Step 3 of hooks/pre-commit: the Vite build runs when frontend files are staged. `npm` is a stub
- * that records that it was called.
+ * that records that it was called, and with what CPU priority (nice value).
  */
 final class PreCommitHookBuildTest extends TestCase
 {
@@ -20,9 +20,9 @@ final class PreCommitHookBuildTest extends TestCase
         $this->createProject();
 
         $this->write('package.json', "{\"scripts\": {\"build\": \"vite build\"}}\n");
-        $this->write('bin/npm', "#!/usr/bin/env bash\necho \"\$*\" >> \"\$(dirname \"\$0\")/../npm.log\"\n");
+        $this->write('bin/npm', "#!/usr/bin/env bash\necho \"\$*\" >> \"\$(dirname \"\$0\")/../npm.log\"\n{ ps -o ni= -p \$\$ 2>/dev/null || awk '{print \$19}' /proc/\$\$/stat; } | tr -d ' ' >> \"\$(dirname \"\$0\")/../nice.log\"\n");
         chmod($this->project . '/bin/npm', 0o755);
-        $this->write('.gitignore', "vendor/\nfixer.log\nnpm.log\n");
+        $this->write('.gitignore', "vendor/\nfixer.log\nnpm.log\nnice.log\n");
         $this->write('resources/js/Moved.vue', "<template>\n<p>one</p>\n<p>two</p>\n<p>three</p>\n<p>four</p>\n</template>\n");
         $this->write('README.md', "# project\n");
         $this->git('add', '.');
@@ -67,6 +67,17 @@ final class PreCommitHookBuildTest extends TestCase
 
         $this->assertSame(0, $code, $output);
         $this->assertFileExists($this->project . '/npm.log');
+    }
+
+    public function test_the_build_runs_at_the_lowest_cpu_priority(): void
+    {
+        $this->write('resources/js/App.vue', "<template></template>\n");
+        $this->git('add', 'resources/js/App.vue');
+
+        [$code, $output] = $this->build();
+
+        $this->assertSame(0, $code, $output);
+        $this->assertSame('19', trim($this->read('nice.log')));
     }
 
     /**

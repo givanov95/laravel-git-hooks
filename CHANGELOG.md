@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented here.
 
+## [1.4.0] - 2026-12-04
+
+### Changed
+
+- The build and the tests run at the lowest CPU priority (`nice -n 19`, plus `ionice -c2 -n7` where it exists),
+  so a video call or a screen recording no longer stutters while a commit runs its checks.
+- Parallel tests use half the CPUs (at least 1) instead of all of them: `--processes=N` is passed to
+  `php artisan test --parallel` / `vendor/bin/paratest`. A full run no longer holds the CPU at 100%.
+
+### Added
+
+- `"processes": N` in `extra.laravel-git-hooks` sets the number of parallel processes; `HOOK_PROCESSES=N`
+  overrides it for one commit. A value that is not a positive whole number warns and is ignored.
+
 ## [1.3.0] - 2026-11-24
 
 ### Added
